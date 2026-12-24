@@ -81,6 +81,10 @@ Production-ready backend API and real-time multiplayer server for the **SkillDue
 - `DELETE /api/matches/draft` - Clear draft
 - `POST /api/matches/recover` - Recover interrupted duel and award earned XP
 
+### Learning
+- `GET /api/learning-profile` - Authenticated player's saved-answer learning profile
+- `GET /api/recommendations` - Authenticated player's playable-category recommendations
+
 ### Leaderboards
 - `GET /api/leaderboard/global` - Global all-time rankings
 - `GET /api/leaderboard/weekly` - Current week's rankings

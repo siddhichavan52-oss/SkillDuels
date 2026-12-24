@@ -136,7 +136,11 @@ let learningProfile = null
 let learningProfileStatus = 'idle'
 let learningProfileError = null
 let learningProfileRequestId = 0
-let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError, learningProfile, learningProfileStatus, learningProfileError }
+let recommendations = null
+let recommendationsStatus = 'idle'
+let recommendationsError = null
+let recommendationsRequestId = 0
+let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError, learningProfile, learningProfileStatus, learningProfileError, recommendations, recommendationsStatus, recommendationsError }
 const listeners = new Set()
 
 function emit() {
@@ -153,6 +157,9 @@ function emit() {
     learningProfile,
     learningProfileStatus,
     learningProfileError,
+    recommendations,
+    recommendationsStatus,
+    recommendationsError,
   }
   listeners.forEach((l) => l())
 }
@@ -173,6 +180,10 @@ function setSession(token, userId) {
     learningProfile = null
     learningProfileStatus = 'idle'
     learningProfileError = null
+    recommendationsRequestId += 1
+    recommendations = null
+    recommendationsStatus = 'idle'
+    recommendationsError = null
   }
   try {
     if (sessionToken) sessionStorage.setItem(SESSION_KEY, sessionToken)
@@ -320,6 +331,28 @@ export async function loadLearningProfile(userId) {
   }
   emit()
   return learningProfileStatus === 'ready'
+}
+
+export async function loadRecommendations(userId) {
+  const requestId = ++recommendationsRequestId
+  recommendations = null
+  recommendationsStatus = 'loading'
+  recommendationsError = null
+  emit()
+  try {
+    const result = await requestApi('recommendations')
+    if (requestId !== recommendationsRequestId || sessionUserId !== userId) return false
+    if (!Array.isArray(result.recommendations)) throw new Error('The server returned invalid recommendation data.')
+    recommendations = result.recommendations
+    recommendationsStatus = 'ready'
+  } catch (error) {
+    if (requestId !== recommendationsRequestId || sessionUserId !== userId) return false
+    recommendations = null
+    recommendationsStatus = 'error'
+    recommendationsError = error.message || 'Could not load recommendations.'
+  }
+  emit()
+  return recommendationsStatus === 'ready'
 }
 
 export async function createMatch({ categoryId, mode = 'live', opponent }, { signal } = {}) {

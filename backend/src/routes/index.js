@@ -6,6 +6,7 @@ import matchRoutes from './matchRoutes.js';
 import leaderboardRoutes from './leaderboardRoutes.js';
 import adminRoutes from './adminRoutes.js';
 import { getLearningProfile } from '../controllers/learningProfileController.js';
+import { getRecommendations } from '../controllers/recommendationController.js';
 import { authenticate } from '../middlewares/auth.js';
 
 const router = Router();
@@ -27,5 +28,6 @@ router.use('/matches', matchRoutes);
 router.use('/leaderboard', leaderboardRoutes);
 router.use('/admin', adminRoutes);
 router.get('/learning-profile', authenticate, getLearningProfile);
+router.get('/recommendations', authenticate, getRecommendations);
 
 export default router;
