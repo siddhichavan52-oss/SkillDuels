@@ -1,6 +1,7 @@
 import { Avatar, Logo, TierChip } from './ui'
 import { Icon } from './Icons'
 import { formatNumber } from './utils'
+import { useStore } from './store'
 
 const LINKS = [
   { path: '/', label: 'Home', icon: 'home' },
@@ -10,6 +11,8 @@ const LINKS = [
 ]
 
 export default function Navbar({ user, path, onLogout }) {
+  const { serverUser, serverUserStatus } = useStore()
+  const serverXp = serverUserStatus === 'ready' ? serverUser?.xp : null
   // Administrators manage content; they do not play, so they get a focused menu.
   const links =
     user.role === 'admin'
@@ -34,16 +37,16 @@ export default function Navbar({ user, path, onLogout }) {
 
         <div className="topbar-user">
           {user.role !== 'admin' && (
-            <a href="#/profile" className="xp-pill" aria-label={`${formatNumber(user.xp)} XP. Open your profile`}>
+            <a href="#/profile" className="xp-pill" aria-label={`${serverXp === null ? '—' : formatNumber(serverXp)} XP. Open your profile`}>
               <Icon name="bolt" size={16} />
-              <strong>{formatNumber(user.xp)}</strong> XP
+              <strong>{serverXp === null ? '—' : formatNumber(serverXp)}</strong> XP
             </a>
           )}
           <span className="topbar-me">
             <Avatar name={user.name} color={user.avatarColor} size={34} />
             <span className="topbar-name">
               <strong>{user.name}</strong>
-              {user.role === 'admin' ? <small>Administrator</small> : <TierChip xp={user.xp} />}
+              {user.role === 'admin' ? <small>Administrator</small> : serverXp === null ? <small>Progress unavailable</small> : <TierChip xp={serverXp} />}
             </span>
           </span>
           <button type="button" className="icon-btn" onClick={onLogout} aria-label="Log out" title="Log out">

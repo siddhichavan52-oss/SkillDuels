@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BADGES, MATCH_QUESTIONS, QUESTION_SECONDS, TIERS } from './data'
-import { computeBoard, playableCount, useStore } from './store'
+import { fetchLeaderboard, playableCount, useStore } from './store'
 import { Avatar, Logo, TierChip } from './ui'
 import { Icon } from './Icons'
 import DuelPreview from './DuelPreview'
@@ -59,7 +59,43 @@ const scrollToSection = (id) => {
 
 export default function Landing({ navigate }) {
   const { data } = useStore()
-  const weekly = useMemo(() => computeBoard(data.users, 'weekly').slice(0, 5), [data.users])
+  const [weekly, setWeekly] = useState([])
+  const [weeklyStatus, setWeeklyStatus] = useState('loading')
+  const [weeklyError, setWeeklyError] = useState(null)
+  const loadWeekly = useCallback(async () => {
+    try {
+      const result = await fetchLeaderboard('weekly', { limit: 5 })
+      setWeekly(result.leaderboard)
+      setWeeklyError(null)
+      setWeeklyStatus('ready')
+    } catch (error) {
+      setWeekly([])
+      setWeeklyStatus('error')
+      setWeeklyError(error.message || 'Could not load weekly rankings from the server.')
+    }
+  }, [])
+  useEffect(() => {
+    let active = true
+    fetchLeaderboard('weekly', { limit: 5 })
+      .then((result) => {
+        if (!active) return
+        setWeekly(result.leaderboard)
+        setWeeklyError(null)
+        setWeeklyStatus('ready')
+      })
+      .catch((error) => {
+        if (!active) return
+        setWeekly([])
+        setWeeklyStatus('error')
+        setWeeklyError(error.message || 'Could not load weekly rankings from the server.')
+      })
+    return () => { active = false }
+  }, [])
+  const retryWeekly = () => {
+    setWeeklyStatus('loading')
+    setWeeklyError(null)
+    loadWeekly()
+  }
   const topXp = weekly[0]?.xp || 1
 
   return (
@@ -196,17 +232,25 @@ export default function Landing({ navigate }) {
               </div>
               <ol className="lp-board">
                 {weekly.map((r) => (
-                  <li key={r.user.id}>
+                  <li key={r.id}>
                     <span className="lp-board-rank">{r.rank}</span>
-                    <Avatar name={r.user.name} color={r.user.avatarColor} size={36} />
+                    <Avatar name={r.name} color={r.avatarColor} size={36} />
                     <div className="lp-board-main">
-                      <strong>{r.user.name}</strong>
+                      <strong>{r.name}</strong>
                       <span className="lp-bar"><i style={{ width: `${Math.max(6, (r.xp / topXp) * 100)}%` }} /></span>
                     </div>
                     <span className="lp-board-xp">{formatNumber(r.xp)} XP</span>
                   </li>
                 ))}
               </ol>
+              {weeklyStatus === 'loading' && <p className="panel-note" role="status">Loading weekly rankings…</p>}
+              {weeklyStatus === 'error' && (
+                <p className="panel-note" role="alert">
+                  Weekly rankings could not be loaded: {weeklyError}{' '}
+                  <button type="button" className="text-link" onClick={retryWeekly}>Retry</button>
+                </p>
+              )}
+              {weeklyStatus === 'ready' && weekly.length === 0 && <p className="panel-note">No players are on the leaderboard yet.</p>}
             </div>
 
             <div>

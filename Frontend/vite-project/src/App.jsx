@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './components/styles.css'
-import { clearDraft, loadCategories, logout, recordMatch, recoverInterrupted, restoreSession, retryPendingMatchResult, retryPendingMatchResults, submitMatchResult, useAuthState, useCurrentUser, useStore } from './components/store'
+import { clearDraft, loadCategories, loadPlayerData, logout, recoverInterrupted, restoreSession, retryPendingMatchResult, retryPendingMatchResults, submitMatchResult, useAuthState, useCurrentUser, useStore } from './components/store'
 import { ToastProvider } from './components/Toast'
 import { useToast } from './components/toastContext'
 import AuthPage from './components/AuthPage'
@@ -14,7 +14,6 @@ import Leaderboard from './components/Leaderboard'
 import Profile from './components/Profile'
 import AdminPanel from './components/AdminPanel'
 import { Icon } from './components/Icons'
-import { formatNumber } from './components/utils'
 
 const TITLES = {
   '/': 'Home',
@@ -76,7 +75,7 @@ function Shell() {
       window.addEventListener('online', onlineRetry, { once: true })
     })
     const summary = recoverInterrupted(userId)
-    if (summary) toast(`Your interrupted duel was saved. You kept +${formatNumber(summary.xpGained)} XP.`, 'info')
+    if (summary) toast('An interrupted duel was recovered in this browser.', 'info')
     return () => {
       disposed = true
       if (onlineRetry) window.removeEventListener('online', onlineRetry)
@@ -106,31 +105,42 @@ function Shell() {
   const retryResult = useCallback(async (matchId, resultPayload) => {
     setResultSync({ matchId, status: 'saving' })
     try {
-      await retryPendingMatchResult(matchId, resultPayload)
+      const summary = await retryPendingMatchResult(matchId, resultPayload)
       clearDraft(userId)
+      setOutcome((current) => current?.res.matchId === matchId ? { ...current, summary } : current)
+      await loadPlayerData(userId)
       setResultSync({ matchId, status: 'saved' })
     } catch (error) {
+      if (error.serverResult) {
+        setOutcome((current) => current?.res.matchId === matchId ? { ...current, summary: error.serverResult } : current)
+        await loadPlayerData(userId)
+      }
       setResultSync({ matchId, status: 'error', pendingSaved: error.pendingSaved, message: error.message || 'The result could not be saved. Please try again.' })
     }
   }, [userId])
 
   const finishMatch = useCallback(
     (res) => {
-      const summary = recordMatch(userId, res)
       setResultSync({ matchId: res.matchId, status: 'saving' })
       submitMatchResult(res)
-        .then(() => {
+        .then(async (summary) => {
           clearDraft(userId)
+          setOutcome((current) => current?.res.matchId === res.matchId ? { ...current, summary } : current)
+          await loadPlayerData(userId)
           setResultSync({ matchId: res.matchId, status: 'saved' })
         })
-        .catch((error) => {
+        .catch(async (error) => {
+          if (error.serverResult) {
+            setOutcome((current) => current?.res.matchId === res.matchId ? { ...current, summary: error.serverResult } : current)
+            await loadPlayerData(userId)
+          }
           setResultSync({ matchId: res.matchId, status: 'error', pendingSaved: error.pendingSaved, message: error.message || 'The result could not be saved. Please try again.' })
           toast(`${error.message || 'The duel result could not be saved.'} You can retry from the results screen.`, 'error')
           const retryWhenOnline = () => retryResult(res.matchId, res)
           window.addEventListener('online', retryWhenOnline, { once: true })
         })
       setMatch(null)
-      setOutcome({ summary, res })
+      setOutcome({ summary: null, res })
       navigate('/result')
     },
     [navigate, retryResult, toast, userId],

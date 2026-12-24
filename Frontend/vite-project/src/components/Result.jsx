@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { Avatar, ProgressBar, TierChip } from './ui'
 import { Icon } from './Icons'
 import { tierProgress } from './data'
@@ -8,34 +7,28 @@ const LETTERS = ['A', 'B', 'C', 'D']
 
 export default function Result({ outcome, user, navigate, sync, onRetry }) {
   const { summary, res } = outcome
-  const { before, after, breakdown, newBadges, result } = summary
-
-  // Animate the XP bar from where it was to where it is now (AC-04).
-  const progBefore = tierProgress(before.xp)
-  const progAfter = tierProgress(after.xp)
-  const promoted = before.tier.id !== after.tier.id
-  const [pct, setPct] = useState(promoted ? 0 : progBefore.pct)
-  useEffect(() => {
-    const id = setTimeout(() => setPct(progAfter.pct), 350)
-    return () => clearTimeout(id)
-  }, [progAfter.pct])
-
-  const headline = res.forfeited
-    ? 'You left the match'
-    : res.oppForfeit
-      ? `${res.opponent.name} left, so you win`
-      : result === 'win'
-        ? 'You won the duel'
-        : result === 'loss'
-          ? `${res.opponent.name} took this one`
-          : "It's a draw"
-
-  const moved = before.position - after.position
+  const pending = !summary || summary.pending
+  const result = pending ? null : summary.result
+  const after = summary?.after
+  const progAfter = after ? tierProgress(after.xp) : null
+  const headline = pending
+    ? sync?.status === 'error' ? 'Result not confirmed' : 'Duel submitted'
+    : res.forfeited
+      ? 'You left the match'
+      : res.oppForfeit
+        ? `${res.opponent.name} left, so you win`
+        : result === 'win'
+          ? 'You won the duel'
+          : result === 'loss'
+            ? `${res.opponent.name} took this one`
+            : "It's a draw"
   const share = (res.myScore + 30) / (res.myScore + res.oppScore + 60)
+  const breakdown = summary?.breakdown || {}
+  const newBadges = summary?.newBadges || []
 
   return (
     <div className="stack result">
-      <section className={`result-banner result-banner-${result}`} aria-labelledby="result-title">
+      <section className={`result-banner ${result ? `result-banner-${result}` : ''}`} aria-labelledby="result-title">
         <h1 id="result-title">{headline}</h1>
         <div className="result-scores">
           <div className="result-side">
@@ -60,54 +53,59 @@ export default function Result({ outcome, user, navigate, sync, onRetry }) {
         </p>
       </section>
 
-      <div className="grid-2">
-        <section className="panel" aria-labelledby="xp-title">
-          <div className="panel-head"><h2 id="xp-title">XP earned</h2></div>
-          <dl className="breakdown">
-            <div><dt>Match points</dt><dd>+{formatNumber(breakdown.match)}</dd></div>
-            <div><dt>{result === 'win' ? 'Win bonus' : result === 'draw' ? 'Draw bonus' : 'Participation bonus'}</dt><dd>+{breakdown.result}</dd></div>
-            {breakdown.streak > 0 && <div><dt>Daily streak bonus ({summary.streak} days)</dt><dd>+{breakdown.streak}</dd></div>}
-            {breakdown.badges > 0 && <div><dt>Badge bonus</dt><dd>+{breakdown.badges}</dd></div>}
-            <div className="breakdown-total"><dt>Total</dt><dd>+{formatNumber(summary.xpGained)} XP</dd></div>
-          </dl>
+      {pending ? (
+        <section className="panel" aria-labelledby="pending-title">
+          <div className="panel-head"><h2 id="pending-title">Waiting for the server result</h2></div>
+          <p className="panel-note">
+            {sync?.status === 'error'
+              ? 'The server has not confirmed this duel yet. Your XP, rank and final result are not available until it does.'
+              : 'Your duel was submitted. XP, rank and the final result will appear after the server finishes processing it.'}
+          </p>
+          {sync?.status === 'saved' && summary?.pending && (
+            <button type="button" className="btn btn-primary btn-small" onClick={onRetry}>Check result again</button>
+          )}
         </section>
+      ) : (
+        <div className="grid-2">
+          <section className="panel" aria-labelledby="xp-title">
+            <div className="panel-head"><h2 id="xp-title">XP earned</h2></div>
+            <dl className="breakdown">
+              <div><dt>Match points</dt><dd>+{formatNumber(breakdown.match || 0)}</dd></div>
+              <div><dt>{result === 'win' ? 'Win bonus' : result === 'draw' ? 'Draw bonus' : 'Participation bonus'}</dt><dd>+{formatNumber(breakdown.result || 0)}</dd></div>
+              {(breakdown.streak || 0) > 0 && <div><dt>Daily streak bonus ({summary.streak} days)</dt><dd>+{formatNumber(breakdown.streak)}</dd></div>}
+              {(breakdown.badges || 0) > 0 && <div><dt>Badge bonus</dt><dd>+{formatNumber(breakdown.badges)}</dd></div>}
+              <div className="breakdown-total"><dt>Total</dt><dd>+{formatNumber(summary.xpGained)} XP</dd></div>
+            </dl>
+          </section>
 
-        <section className="panel" aria-labelledby="rank-title">
-          <div className="panel-head"><h2 id="rank-title">Your standing</h2></div>
-          <div className="standing">
-            <div className="standing-row">
-              <TierChip tier={after.tier} />
-              <span><strong>{formatNumber(after.xp)}</strong> XP</span>
-            </div>
-            <ProgressBar pct={pct} label={progAfter.next ? `Progress to ${progAfter.next.name}` : 'Top tier reached'} tone="you" />
-            <p className="panel-note">
-              {promoted
-                ? `Promoted from ${before.tier.name} to ${after.tier.name}.`
-                : progAfter.next
+          <section className="panel" aria-labelledby="rank-title">
+            <div className="panel-head"><h2 id="rank-title">Your standing</h2></div>
+            <div className="standing">
+              <div className="standing-row">
+                <TierChip tier={after.tier} />
+                <span><strong>{formatNumber(after.xp)}</strong> XP</span>
+              </div>
+              <ProgressBar pct={progAfter.pct} label={progAfter.next ? `Progress to ${progAfter.next.name}` : 'Top tier reached'} tone="you" />
+              <p className="panel-note">
+                {progAfter.next
                   ? `${formatNumber(progAfter.remaining)} XP to ${progAfter.next.name}.`
                   : 'You are in the top tier.'}
-            </p>
-            <p className="rank-move">
-              <Icon name="trophy" size={18} />
-              Global rank <strong>#{after.position}</strong>
-              {moved > 0 && <span className="move move-up">up {moved} {moved === 1 ? 'place' : 'places'}</span>}
-              {moved < 0 && <span className="move move-down">down {Math.abs(moved)} {Math.abs(moved) === 1 ? 'place' : 'places'}</span>}
-              {moved === 0 && <span className="move">no change</span>}
-            </p>
-          </div>
-        </section>
-      </div>
+              </p>
+            </div>
+          </section>
+        </div>
+      )}
 
       {newBadges.length > 0 && (
         <section className="panel unlocked" aria-labelledby="badge-title">
           <div className="panel-head"><h2 id="badge-title">Badges unlocked</h2></div>
           <ul className="unlocked-list">
-            {newBadges.map((b) => (
-              <li key={b.id}>
-                <span className="badge-big is-earned"><Icon name={b.icon} size={26} /></span>
+            {newBadges.map((badge) => (
+              <li key={badge.id}>
+                <span className="badge-big is-earned"><Icon name={badge.icon} size={26} /></span>
                 <div>
-                  <strong>{b.name}</strong>
-                  <small>{b.description} +{b.bonus} XP</small>
+                  <strong>{badge.name}</strong>
+                  <small>{badge.description} +{badge.bonus} XP</small>
                 </div>
               </li>
             ))}
@@ -119,16 +117,16 @@ export default function Result({ outcome, user, navigate, sync, onRetry }) {
         <section className="panel" aria-labelledby="review-title">
           <div className="panel-head"><h2 id="review-title">Question review</h2></div>
           <ol className="review">
-            {res.rows.map((r, i) => (
-              <li key={r.id + i}>
-                <p className="review-q">{r.text}</p>
-                <p className="review-a">Correct answer: <strong>{LETTERS[r.answer]}. {r.options[r.answer]}</strong></p>
+            {res.rows.map((row, index) => (
+              <li key={row.id + index}>
+                <p className="review-q">{row.text}</p>
+                <p className="review-a">Correct answer: <strong>{LETTERS[row.answer]}. {row.options[row.answer]}</strong></p>
                 <div className="review-chips">
-                  <span className={`chip ${r.mine?.correct ? 'chip-win' : 'chip-lose'}`}>
-                    You: {r.mine ? (r.mine.choice === null ? 'no answer' : r.mine.correct ? `correct, +${r.mine.points}` : 'wrong') : 'not played'}
+                  <span className={`chip ${row.mine?.correct ? 'chip-win' : 'chip-lose'}`}>
+                    You: {row.mine ? (row.mine.choice === null ? 'no answer' : row.mine.correct ? `correct, +${row.mine.points}` : 'wrong') : 'not played'}
                   </span>
-                  <span className={`chip ${r.theirs?.correct ? 'chip-win' : 'chip-lose'}`}>
-                    {res.opponent.name}: {r.theirs ? (r.theirs.choice === null ? 'no answer' : r.theirs.correct ? `correct, +${r.theirs.points}` : 'wrong') : 'no answer'}
+                  <span className={`chip ${row.theirs?.correct ? 'chip-win' : 'chip-lose'}`}>
+                    {res.opponent.name}: {row.theirs ? (row.theirs.choice === null ? 'no answer' : row.theirs.correct ? `correct, +${row.theirs.points}` : 'wrong') : 'no answer'}
                   </span>
                 </div>
               </li>
@@ -137,18 +135,14 @@ export default function Result({ outcome, user, navigate, sync, onRetry }) {
         </section>
       )}
 
-      {sync?.status === 'saving' && (
-        <p className="panel-note" role="status">Saving your duel result to the server…</p>
-      )}
+      {sync?.status === 'saving' && <p className="panel-note" role="status">Saving your duel result to the server…</p>}
       {sync?.status === 'error' && (
         <section className="form-alert result-save-alert" role="alert">
           <span>{sync.message} {sync.pendingSaved ? 'The pending result is still saved in this tab.' : 'The result remains on this screen; Retry will attempt to save it again.'}</span>
           <button type="button" className="btn btn-primary" onClick={onRetry}>Retry</button>
         </section>
       )}
-      {sync?.status === 'saved' && (
-        <p className="panel-note" role="status">Your duel result was saved to the server.</p>
-      )}
+      {sync?.status === 'saved' && !pending && <p className="panel-note" role="status">Your duel result was saved to the server.</p>}
 
       <div className="result-actions">
         <button type="button" className="btn btn-primary btn-lg" onClick={() => navigate(`/play?cat=${res.categoryId}`)}>
