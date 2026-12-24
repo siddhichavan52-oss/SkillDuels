@@ -86,9 +86,9 @@ Production-ready backend API and real-time multiplayer server for the **SkillDue
 - `GET /api/recommendations` - Authenticated player's playable-category recommendations
 
 ### Leaderboards
-- `GET /api/leaderboard/global` - Global all-time rankings
-- `GET /api/leaderboard/weekly` - Current week's rankings
-- `GET /api/leaderboard/me` - Authenticated player's ranks
+- `GET /api/leaderboard/global` - Global all-time rankings, ordered by XP, name, then user ID
+- `GET /api/leaderboard/weekly` - Current week's rankings; includes all-time win rate and zero-XP players
+- `GET /api/leaderboard/me` - Authenticated player's global and weekly ranks using the same ordering
 
 ### Admin
 - `GET /api/admin/stats` - Platform stats (player, question, match counts)

@@ -1,6 +1,36 @@
 import { User } from '../models/User.js';
 import { tierFor, weekKey } from '../services/xpService.js';
 
+function xpForWeek(currentWeek) {
+  return {
+    $cond: [
+      { $eq: ['$weekly.key', currentWeek] },
+      { $ifNull: ['$weekly.xp', 0] },
+      0,
+    ],
+  };
+}
+
+async function rankFor(user, kind, currentWeek = weekKey()) {
+  const xpExpression = kind === 'weekly' ? xpForWeek(currentWeek) : '$xp';
+  const xp = kind === 'weekly' && user.weekly?.key !== currentWeek ? 0 : (kind === 'weekly' ? user.weekly?.xp || 0 : user.xp || 0);
+  const [result] = await User.aggregate([
+    { $match: { role: { $ne: 'admin' } } },
+    { $project: { _id: 1, name: 1, xp: xpExpression } },
+    {
+      $match: {
+        $or: [
+          { xp: { $gt: xp } },
+          { xp, name: { $lt: user.name } },
+          { xp, name: user.name, _id: { $lt: user._id } },
+        ],
+      },
+    },
+    { $count: 'count' },
+  ]);
+  return (result?.count || 0) + 1;
+}
+
 export async function getGlobalLeaderboard(req, res, next) {
   try {
     const page = Math.max(1, parseInt(req.query.page || '1', 10));
@@ -35,7 +65,7 @@ export async function getGlobalLeaderboard(req, res, next) {
           },
         },
       },
-      { $sort: { xp: -1, name: 1 } },
+      { $sort: { xp: -1, name: 1, _id: 1 } },
       {
         $facet: {
           metadata: [{ $count: 'total' }],
@@ -55,11 +85,7 @@ export async function getGlobalLeaderboard(req, res, next) {
     // Find requesting user's global rank if authenticated
     let userRank = null;
     if (req.user && req.user.role !== 'admin') {
-      const higherCount = await User.countDocuments({
-        role: { $ne: 'admin' },
-        xp: { $gt: req.user.xp },
-      });
-      userRank = higherCount + 1;
+      userRank = await rankFor(req.user, 'global');
     }
 
     res.json({
@@ -110,10 +136,26 @@ export async function getWeeklyLeaderboard(req, res, next) {
               0,
             ],
           },
+          wins: { $ifNull: ['$wins', 0] },
+          allTimeMatches: { $ifNull: ['$matches', 0] },
+          winRate: {
+            $cond: [
+              { $gt: [{ $ifNull: ['$matches', 0] }, 0] },
+              {
+                $round: [{
+                  $multiply: [
+                    { $divide: [{ $ifNull: ['$wins', 0] }, { $ifNull: ['$matches', 0] }] },
+                    100,
+                  ],
+                }, 0],
+              },
+              0,
+            ],
+          },
           allTimeXp: '$xp',
         },
       },
-      { $sort: { xp: -1, name: 1 } },
+      { $sort: { xp: -1, name: 1, _id: 1 } },
       {
         $facet: {
           metadata: [{ $count: 'total' }],
@@ -132,13 +174,7 @@ export async function getWeeklyLeaderboard(req, res, next) {
 
     let userWeeklyRank = null;
     if (req.user && req.user.role !== 'admin') {
-      const myWeeklyXp = req.user.weekly?.key === currentWeek ? req.user.weekly.xp : 0;
-      const higherCount = await User.countDocuments({
-        role: { $ne: 'admin' },
-        'weekly.key': currentWeek,
-        'weekly.xp': { $gt: myWeeklyXp },
-      });
-      userWeeklyRank = higherCount + 1;
+      userWeeklyRank = await rankFor(req.user, 'weekly', currentWeek);
     }
 
     res.json({
@@ -166,22 +202,15 @@ export async function getMyRanks(req, res, next) {
     const currentWeek = weekKey();
     const myWeeklyXp = user.weekly?.key === currentWeek ? user.weekly.xp : 0;
 
-    const [globalRankCount, weeklyRankCount] = await Promise.all([
-      User.countDocuments({
-        role: { $ne: 'admin' },
-        xp: { $gt: user.xp },
-      }),
-      User.countDocuments({
-        role: { $ne: 'admin' },
-        'weekly.key': currentWeek,
-        'weekly.xp': { $gt: myWeeklyXp },
-      }),
+    const [globalRank, weeklyRank] = await Promise.all([
+      rankFor(user, 'global', currentWeek),
+      rankFor(user, 'weekly', currentWeek),
     ]);
 
     res.json({
       ok: true,
-      globalRank: globalRankCount + 1,
-      weeklyRank: weeklyRankCount + 1,
+      globalRank,
+      weeklyRank,
       xp: user.xp,
       weeklyXp: myWeeklyXp,
       tier: tierFor(user.xp),
