@@ -153,6 +153,24 @@ test('Auth: Authenticate /api/auth/me returns user profile and tier progress', a
   assert.equal(res.body.tierProgress.current.name, 'Challenger');
 });
 
+test('Recommendations: authenticated endpoint returns only playable categories with reasons', async () => {
+  const anonymous = await request(app).get('/api/recommendations');
+  assert.equal(anonymous.status, 401);
+
+  const [res, categoryRes] = await Promise.all([
+    request(app)
+      .get('/api/recommendations')
+      .set('Authorization', `Bearer ${playerToken}`),
+    request(app).get('/api/categories'),
+  ]);
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(res.body.recommendations));
+  assert.ok(res.body.recommendations.length <= 4);
+  assert.ok(res.body.recommendations.every((item) => typeof item.reason === 'string' && item.reason.length > 0));
+  const playableIds = new Set(categoryRes.body.categories.filter((item) => item.canPlay).map((item) => item.id));
+  assert.ok(res.body.recommendations.every((item) => playableIds.has(item.categoryId)));
+});
+
 // RBAC tests (NFR-03)
 test('RBAC: Non-admin player forbidden from creating categories', async () => {
   const res = await request(app)
