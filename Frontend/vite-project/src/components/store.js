@@ -132,7 +132,11 @@ let categoriesError = null
 let adminQuestions = []
 let adminQuestionsStatus = 'idle'
 let adminQuestionsError = null
-let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError }
+let learningProfile = null
+let learningProfileStatus = 'idle'
+let learningProfileError = null
+let learningProfileRequestId = 0
+let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError, learningProfile, learningProfileStatus, learningProfileError }
 const listeners = new Set()
 
 function emit() {
@@ -146,6 +150,9 @@ function emit() {
     adminQuestions,
     adminQuestionsStatus,
     adminQuestionsError,
+    learningProfile,
+    learningProfileStatus,
+    learningProfileError,
   }
   listeners.forEach((l) => l())
 }
@@ -158,8 +165,15 @@ function commit(next) {
 }
 
 function setSession(token, userId) {
+  const changedUser = sessionUserId !== (userId || null)
   sessionToken = token || null
   sessionUserId = userId || null
+  if (changedUser) {
+    learningProfileRequestId += 1
+    learningProfile = null
+    learningProfileStatus = 'idle'
+    learningProfileError = null
+  }
   try {
     if (sessionToken) sessionStorage.setItem(SESSION_KEY, sessionToken)
     else sessionStorage.removeItem(SESSION_KEY)
@@ -284,6 +298,28 @@ export async function loadAdminQuestions() {
   }
   emit()
   return adminQuestionsStatus === 'ready'
+}
+
+export async function loadLearningProfile(userId) {
+  const requestId = ++learningProfileRequestId
+  learningProfile = null
+  learningProfileStatus = 'loading'
+  learningProfileError = null
+  emit()
+  try {
+    const result = await requestApi('learning-profile')
+    if (requestId !== learningProfileRequestId || sessionUserId !== userId) return false
+    if (!result.profile) throw new Error('The server returned no learning profile data.')
+    learningProfile = result.profile
+    learningProfileStatus = 'ready'
+  } catch (error) {
+    if (requestId !== learningProfileRequestId || sessionUserId !== userId) return false
+    learningProfile = null
+    learningProfileStatus = 'error'
+    learningProfileError = error.message || 'Could not load the learning profile.'
+  }
+  emit()
+  return learningProfileStatus === 'ready'
 }
 
 export async function createMatch({ categoryId, mode = 'live', opponent }, { signal } = {}) {
