@@ -1,12 +1,13 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { BADGES, tierProgress } from './data'
-import { canPlay, computeBoard, useStore } from './store'
+import { canPlay, computeBoard, loadRecommendations, useStore } from './store'
 import { Avatar, EmptyState, ProgressBar, TierChip } from './ui'
 import { Icon } from './Icons'
 import { effectiveStreak, formatNumber, timeAgo, winRate } from './utils'
 
 export default function Dashboard({ user, navigate }) {
-  const { data } = useStore()
+  const { data, recommendations, recommendationsStatus, recommendationsError, categoriesStatus } = useStore()
+  useEffect(() => { loadRecommendations(user.id) }, [user.id])
   const board = useMemo(() => computeBoard(data.users, 'global'), [data.users])
   const weekly = useMemo(() => computeBoard(data.users, 'weekly'), [data.users])
   const position = board.find((r) => r.user.id === user.id)?.rank
@@ -110,6 +111,59 @@ export default function Dashboard({ user, navigate }) {
           </ol>
         </section>
       </div>
+
+      <section className="panel recommended-panel" aria-labelledby="recommendations-title">
+        <div className="panel-head">
+          <div>
+            <h2 id="recommendations-title">Recommended for you</h2>
+            <p className="panel-note">Suggestions based on your saved duel answers.</p>
+          </div>
+          {recommendationsStatus === 'error' && (
+            <button type="button" className="btn btn-small" onClick={() => loadRecommendations(user.id)}>Try again</button>
+          )}
+        </div>
+        {recommendationsStatus === 'loading' && <p className="panel-note" role="status">Finding a good category to try next…</p>}
+        {recommendationsStatus === 'error' && (
+          <p className="form-alert" role="alert">Recommendations could not be loaded: {recommendationsError}</p>
+        )}
+        {recommendationsStatus === 'ready' && recommendations.length === 0 && (
+          <p className="panel-note">
+            {categoriesStatus === 'ready' && data.categories.some((category) => canPlay(data, category.id))
+              ? 'There are no recommendations to show right now.'
+              : 'No categories are ready for a duel yet. Check back when more questions are published.'}
+          </p>
+        )}
+        {recommendationsStatus === 'ready' && recommendations.length > 0 && (
+          <ul className="recommendation-list">
+            {recommendations.map((recommendation) => {
+              const playable = canPlay(data, recommendation.categoryId)
+              const label = recommendation.type === 'practise_next'
+                ? 'Practise next'
+                : recommendation.type === 'keep_it_up'
+                  ? 'Keep it up'
+                  : 'Explore'
+              return (
+                <li key={`${recommendation.type}-${recommendation.categoryId}`} className="recommendation-item">
+                  <div className="recommendation-copy">
+                    <span className="recommendation-kind">{label}</span>
+                    <h3>{recommendation.categoryName}</h3>
+                    <p>{recommendation.reason}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small recommendation-action"
+                    disabled={!playable}
+                    onClick={() => navigate(`/play?cat=${encodeURIComponent(recommendation.categoryId)}`)}
+                    aria-label={`Start a duel in ${recommendation.categoryName}`}
+                  >
+                    Play this category
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="grid-2">
         <section className="panel" aria-labelledby="recent-title">
