@@ -140,7 +140,19 @@ let recommendations = null
 let recommendationsStatus = 'idle'
 let recommendationsError = null
 let recommendationsRequestId = 0
-let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError, learningProfile, learningProfileStatus, learningProfileError, recommendations, recommendationsStatus, recommendationsError }
+let serverUser = null
+let serverUserStatus = 'idle'
+let serverUserError = null
+let serverUserRequestId = 0
+let myRanks = null
+let myRanksStatus = 'idle'
+let myRanksError = null
+let myRanksRequestId = 0
+let matchHistory = null
+let matchHistoryStatus = 'idle'
+let matchHistoryError = null
+let matchHistoryRequestId = 0
+let snapshot = { data: { ...state, categories: backendCategories }, sessionId: sessionUserId, authStatus, authError, categoriesStatus, categoriesError, adminQuestions, adminQuestionsStatus, adminQuestionsError, learningProfile, learningProfileStatus, learningProfileError, recommendations, recommendationsStatus, recommendationsError, serverUser, serverUserStatus, serverUserError, myRanks, myRanksStatus, myRanksError, matchHistory, matchHistoryStatus, matchHistoryError }
 const listeners = new Set()
 
 function emit() {
@@ -160,6 +172,15 @@ function emit() {
     recommendations,
     recommendationsStatus,
     recommendationsError,
+    serverUser,
+    serverUserStatus,
+    serverUserError,
+    myRanks,
+    myRanksStatus,
+    myRanksError,
+    matchHistory,
+    matchHistoryStatus,
+    matchHistoryError,
   }
   listeners.forEach((l) => l())
 }
@@ -171,7 +192,7 @@ function commit(next) {
   emit()
 }
 
-function setSession(token, userId) {
+function setSession(token, userId, initialServerUser = null) {
   const changedUser = sessionUserId !== (userId || null)
   sessionToken = token || null
   sessionUserId = userId || null
@@ -184,6 +205,23 @@ function setSession(token, userId) {
     recommendations = null
     recommendationsStatus = 'idle'
     recommendationsError = null
+    serverUserRequestId += 1
+    serverUser = null
+    serverUserStatus = 'idle'
+    serverUserError = null
+    myRanksRequestId += 1
+    myRanks = null
+    myRanksStatus = 'idle'
+    myRanksError = null
+    matchHistoryRequestId += 1
+    matchHistory = null
+    matchHistoryStatus = 'idle'
+    matchHistoryError = null
+  }
+  if (initialServerUser && String(initialServerUser.id) === String(userId)) {
+    serverUser = initialServerUser
+    serverUserStatus = 'ready'
+    serverUserError = null
   }
   try {
     if (sessionToken) sessionStorage.setItem(SESSION_KEY, sessionToken)
@@ -355,6 +393,90 @@ export async function loadRecommendations(userId) {
   return recommendationsStatus === 'ready'
 }
 
+export async function loadServerUser(userId) {
+  const requestId = ++serverUserRequestId
+  serverUserStatus = 'loading'
+  serverUserError = null
+  emit()
+  try {
+    const result = await requestApi('auth/me')
+    if (requestId !== serverUserRequestId || sessionUserId !== userId) return false
+    if (!result.user || String(result.user.id) !== String(userId)) {
+      throw new Error('The server returned a different account than the signed-in user.')
+    }
+    serverUser = result.user
+    serverUserStatus = 'ready'
+  } catch (error) {
+    if (requestId !== serverUserRequestId || sessionUserId !== userId) return false
+    serverUser = null
+    serverUserStatus = 'error'
+    serverUserError = error.message || 'Could not load your account stats from the server.'
+  }
+  emit()
+  return serverUserStatus === 'ready'
+}
+
+export async function loadMyRanks(userId) {
+  const requestId = ++myRanksRequestId
+  myRanksStatus = 'loading'
+  myRanksError = null
+  emit()
+  try {
+    const result = await requestApi('leaderboard/me')
+    if (requestId !== myRanksRequestId || sessionUserId !== userId) return false
+    myRanks = result.admin ? null : result
+    myRanksStatus = 'ready'
+  } catch (error) {
+    if (requestId !== myRanksRequestId || sessionUserId !== userId) return false
+    myRanks = null
+    myRanksStatus = 'error'
+    myRanksError = error.message || 'Could not load your rank from the server.'
+  }
+  emit()
+  return myRanksStatus === 'ready'
+}
+
+export async function fetchMatchHistory() {
+  return requestApi('matches/history')
+}
+
+export async function loadMatchHistory(userId) {
+  const requestId = ++matchHistoryRequestId
+  matchHistoryStatus = 'loading'
+  matchHistoryError = null
+  emit()
+  try {
+    const result = await fetchMatchHistory()
+    if (requestId !== matchHistoryRequestId || sessionUserId !== userId) return false
+    if (!Array.isArray(result.history)) throw new Error('The server returned invalid match history data.')
+    matchHistory = result.history
+    matchHistoryStatus = 'ready'
+  } catch (error) {
+    if (requestId !== matchHistoryRequestId || sessionUserId !== userId) return false
+    matchHistory = null
+    matchHistoryStatus = 'error'
+    matchHistoryError = error.message || 'Could not load match history from the server.'
+  }
+  emit()
+  return matchHistoryStatus === 'ready'
+}
+
+export async function loadPlayerData(userId) {
+  const results = await Promise.all([
+    loadServerUser(userId),
+    loadMyRanks(userId),
+    loadMatchHistory(userId),
+  ])
+  return results.every(Boolean)
+}
+
+export async function fetchLeaderboard(kind, { page = 1, limit = 20, query = '' } = {}) {
+  if (!['global', 'weekly'].includes(kind)) throw new Error('Invalid leaderboard period.')
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (query.trim()) params.set('q', query.trim())
+  return requestApi(`leaderboard/${kind}?${params.toString()}`)
+}
+
 export async function createMatch({ categoryId, mode = 'live', opponent }, { signal } = {}) {
   return requestApi('matches/create', {
     method: 'POST',
@@ -411,6 +533,7 @@ async function sendPendingMatchResult(key, matchId, body) {
   } catch {
     const error = new Error('The server confirmed the result, but this browser could not clear its saved copy. Retry safely; duplicate submissions will not award XP twice.')
     error.pendingSaved = true
+    error.serverResult = response
     throw error
   }
   return response
@@ -532,6 +655,9 @@ export async function restoreSession() {
     }
     const user = cacheBackendUser(result.user)
     sessionUserId = user.id
+    serverUser = result.user
+    serverUserStatus = 'ready'
+    serverUserError = null
     try { sessionStorage.setItem(SESSION_USER_KEY, user.id) } catch { /* ignore */ }
     authStatus = 'authenticated'
     authError = null
@@ -579,7 +705,7 @@ export async function register({ name, email, password }) {
   try {
     const result = await requestAuth('register', { name, email, password })
     const user = cacheBackendUser(result.user)
-    setSession(result.token, user.id)
+    setSession(result.token, user.id, result.user)
     return { ok: true, user }
   } catch (error) {
     return { ok: false, errors: error.errors || { form: error.message || 'Could not create the account.' } }
@@ -590,7 +716,7 @@ export async function login({ email, password }) {
   try {
     const result = await requestAuth('login', { email, password })
     const user = cacheBackendUser(result.user)
-    setSession(result.token, user.id)
+    setSession(result.token, user.id, result.user)
     return { ok: true, user }
   } catch (error) {
     return { ok: false, errors: error.errors || { form: error.message || 'Could not log in.' } }

@@ -82,6 +82,42 @@ before(async () => {
       lastPlayed: dayKey(),
     },
   ]);
+
+  await User.create([
+    {
+      _id: new mongoose.Types.ObjectId('000000000000000000000001'),
+      name: 'Ava Sharma',
+      email: 'tie.ava.one@test.dev',
+      password: 'Password1',
+      role: 'player',
+      xp: 2650,
+      weekly: { key: weekKey(), xp: 410, matches: 2 },
+      matches: 4,
+      wins: 2,
+    },
+    {
+      _id: new mongoose.Types.ObjectId('000000000000000000000002'),
+      name: 'Aaron Same XP',
+      email: 'tie.aaron@test.dev',
+      password: 'Password1',
+      role: 'player',
+      xp: 2650,
+      weekly: { key: weekKey(), xp: 410, matches: 2 },
+      matches: 4,
+      wins: 2,
+    },
+    {
+      _id: new mongoose.Types.ObjectId('000000000000000000000003'),
+      name: 'Ava Sharma',
+      email: 'tie.ava.two@test.dev',
+      password: 'Password1',
+      role: 'player',
+      xp: 2650,
+      weekly: { key: weekKey(), xp: 410, matches: 2 },
+      matches: 6,
+      wins: 3,
+    },
+  ]);
 });
 
 after(async () => {
@@ -333,4 +369,66 @@ test('Leaderboard: Get calling user rank profile', async () => {
   assert.ok(res.body.globalRank >= 1);
   assert.ok(res.body.weeklyRank >= 1);
   assert.ok(res.body.tier);
+});
+
+test('Leaderboard: XP ties use name and id ordering, and /me ranks match list positions', async () => {
+  const [globalRes, weeklyRes, ranksRes] = await Promise.all([
+    request(app)
+      .get('/api/leaderboard/global?limit=100')
+      .set('Authorization', `Bearer ${playerToken}`),
+    request(app)
+      .get('/api/leaderboard/weekly?limit=100')
+      .set('Authorization', `Bearer ${playerToken}`),
+    request(app)
+      .get('/api/leaderboard/me')
+      .set('Authorization', `Bearer ${playerToken}`),
+  ]);
+
+  assert.equal(globalRes.status, 200);
+  assert.equal(weeklyRes.status, 200);
+  assert.equal(ranksRes.status, 200);
+
+  const tiedGlobal = globalRes.body.leaderboard.filter((item) => item.xp === 2650);
+  assert.deepEqual(tiedGlobal.map((item) => item.name), [
+    'Aaron Same XP',
+    'Ava Sharma',
+    'Ava Sharma',
+  ]);
+  const sameNameIds = tiedGlobal.filter((item) => item.name === 'Ava Sharma').map((item) => item.id);
+  assert.deepEqual(sameNameIds, [...sameNameIds].sort());
+
+  const playerGlobalRow = globalRes.body.leaderboard.find((item) => item.id === playerId);
+  const playerWeeklyRow = weeklyRes.body.leaderboard.find((item) => item.id === playerId);
+  assert.equal(ranksRes.body.globalRank, playerGlobalRow.rank);
+  assert.equal(ranksRes.body.weeklyRank, playerWeeklyRow.rank);
+});
+
+test('Leaderboard: zero-week players remain ranked and weekly rows include all-time win rate', async () => {
+  const registered = await request(app)
+    .post('/api/auth/register')
+    .send({ name: 'Zero Week Player', email: 'zero.week@test.dev', password: 'ZeroWeek@123' });
+  assert.equal(registered.status, 201);
+
+  await User.findByIdAndUpdate(registered.body.user.id, {
+    xp: 300,
+    matches: 8,
+    wins: 4,
+    weekly: { key: '2000-W01', xp: 900, matches: 7 },
+  });
+
+  const [weeklyRes, ranksRes] = await Promise.all([
+    request(app).get('/api/leaderboard/weekly?limit=100'),
+    request(app)
+      .get('/api/leaderboard/me')
+      .set('Authorization', `Bearer ${registered.body.token}`),
+  ]);
+  assert.equal(weeklyRes.status, 200);
+  assert.equal(ranksRes.status, 200);
+
+  const row = weeklyRes.body.leaderboard.find((item) => item.id === registered.body.user.id);
+  assert.ok(row);
+  assert.equal(row.xp, 0);
+  assert.equal(row.matches, 0);
+  assert.equal(row.winRate, 50);
+  assert.equal(ranksRes.body.weeklyRank, row.rank);
 });
